@@ -167,4 +167,4 @@ async def google_callback(request: Request):
     except Exception as e:
         print("GOOGLE AUTH ERROR:", e)
         raise HTTPException(status_code=500, detail="Google authentication failed")
->>>>>>> 0611b19 (Initial HarWi project setup)
+
