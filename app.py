@@ -1,36 +1,170 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
-from dotenv import load_dotenv
+from pymongo import MongoClient
+from datetime import datetime
+from passlib.context import CryptContext
+from fastapi import HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+import os
+from authlib.integrations.starlette_client import OAuth
+from starlette.config import Config
+from starlette.requests import Request
+from starlette.middleware.sessions import SessionMiddleware
+from fastapi.responses import RedirectResponse
 
-# Load environment variables
-load_dotenv()
 
-app = FastAPI(title="HarWi Backend")
 
-# ---------- Request Schema ----------
-class ChatRequest(BaseModel):
-    message: str
+class LoginRequest(BaseModel):
+    email: str
+    password: str
 
-# ---------- Health Check ----------
+
+pwd_context = CryptContext(schemes=["bcrypt"], bcrypt__rounds=12)
+
+
+def hash_password(password: str):
+    return pwd_context.hash(password)
+
+def verify_password(plain, hashed):
+    return pwd_context.verify(plain, hashed)
+
+
+app = FastAPI()
+
+app.add_middleware(
+    SessionMiddleware,
+    secret_key="super-secret-session-key"
+)
+ 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# Mongo connection
+client = MongoClient("mongodb://127.0.0.1:27017")
+db = client["harwi"]
+users_collection = db["users"]
+
 @app.get("/")
-def health():
-    return {"status": "HarWi backend running 🚀"}
+def root():
+    return {"status": "Backend running & Mongo connected"}
 
-# ---------- TEMP Agent Placeholders ----------
-def emotion_agent(message: str) -> str:
-    return "neutral"
+class SignupRequest(BaseModel):
+    name: str
+    email: str
+    password: str
 
-def advice_agent(message: str, emotion: str) -> str:
-    return "I’m here for you. Tell me more."
 
-# ---------- Main Chat Endpoint ----------
-@app.post("/chat")
-def chat(req: ChatRequest):
-    emotion = emotion_agent(req.message)
-    reply = advice_agent(req.message, emotion)
+@app.post("/signup")
+def signup(data: SignupRequest):
+    try:
+        print("Signup request received:", data)
+
+        if users_collection.find_one({"email": data.email}):
+            raise HTTPException(status_code=400, detail="Email already registered")
+
+        hashed = hash_password(data.password)
+
+        user = {
+            "name": data.name,
+            "email": data.email,
+            "password": hashed,
+            "created_at": datetime.utcnow()
+        }
+
+        result = users_collection.insert_one(user)
+
+        print("Inserted ID:", result.inserted_id)
+
+        return {"message": "User created successfully"}
+
+    except Exception as e:
+        print("SIGNUP ERROR:", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/login")
+def login(data: LoginRequest):
+    user = users_collection.find_one({"email": data.email})
+
+    if not user:
+        return {"error": "Invalid email or password"}
+
+    if not verify_password(data.password, user["password"]):
+        return {"error": "Invalid email or password"}
 
     return {
-        "project": "HarWi",
-        "emotion": emotion,
-        "reply": reply
+        "message": "Login successful",
+        "user": {
+            "name": user["name"],
+            "email": user["email"]
+        }
     }
+
+
+
+
+
+
+# ---------- GOOGLE OAUTH SETUP ----------
+
+config = Config(".env")
+oauth = OAuth(config)
+
+oauth.register(
+    name="google",
+    client_id=config("GOOGLE_CLIENT_ID"),
+    client_secret=config("GOOGLE_CLIENT_SECRET"),
+    server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
+    client_kwargs={
+        "scope": "openid email profile"
+    },
+)
+
+
+@app.get("/auth/google")
+async def google_login(request: Request):
+    redirect_uri = "http://127.0.0.1:8000/auth/google/callback"
+    return await oauth.google.authorize_redirect(request, redirect_uri)
+
+@app.get("/auth/google/callback")
+async def google_callback(request: Request):
+
+    try:
+        token = await oauth.google.authorize_access_token(request)
+        user_info = token.get("userinfo")
+
+        if not user_info:
+            raise HTTPException(status_code=400, detail="Google login failed")
+
+        email = user_info["email"]
+        name = user_info.get("name", "")
+
+        # 🔍 Check if user exists
+        user = users_collection.find_one({"email": email})
+
+        if not user:
+            # 🆕 Create user
+            users_collection.insert_one({
+                "name": name,
+                "email": email,
+                "password": None,
+                "provider": "google",
+                "created_at": datetime.utcnow()
+            })
+
+        # ✅ Redirect back to frontend
+        return RedirectResponse(
+    url=f"http://localhost:3000/auth-success?email={email}&name={name}"
+)
+
+
+    except Exception as e:
+        print("GOOGLE AUTH ERROR:", e)
+        raise HTTPException(status_code=500, detail="Google authentication failed")
+>>>>>>> 0611b19 (Initial HarWi project setup)
