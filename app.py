@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr
 from pymongo import MongoClient
 from datetime import datetime
 from passlib.context import CryptContext
@@ -38,7 +38,10 @@ app.add_middleware(
  
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=[
+    "http://localhost:3000",
+    "http://127.0.0.1:3000"
+],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -56,14 +59,23 @@ def root():
 
 class SignupRequest(BaseModel):
     name: str
-    email: str
+    email: EmailStr   
     password: str
+
+
+
 
 
 @app.post("/signup")
 def signup(data: SignupRequest):
     try:
         print("Signup request received:", data)
+
+        if len(data.password) < 6:
+            raise HTTPException(
+                status_code=400,
+                detail="Password must be at least 6 characters"
+            )
 
         if users_collection.find_one({"email": data.email}):
             raise HTTPException(status_code=400, detail="Email already registered")
@@ -77,15 +89,16 @@ def signup(data: SignupRequest):
             "created_at": datetime.utcnow()
         }
 
-        result = users_collection.insert_one(user)
-
-        print("Inserted ID:", result.inserted_id)
+        users_collection.insert_one(user)
 
         return {"message": "User created successfully"}
 
+    except HTTPException:
+        raise
     except Exception as e:
         print("SIGNUP ERROR:", e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Signup failed")
+
 
 
 @app.post("/login")
@@ -93,10 +106,10 @@ def login(data: LoginRequest):
     user = users_collection.find_one({"email": data.email})
 
     if not user:
-        return {"error": "Invalid email or password"}
+        raise HTTPException(status_code=401, detail="Invalid email or password")
 
     if not verify_password(data.password, user["password"]):
-        return {"error": "Invalid email or password"}
+        raise HTTPException(status_code=401, detail="Invalid email or password")
 
     return {
         "message": "Login successful",

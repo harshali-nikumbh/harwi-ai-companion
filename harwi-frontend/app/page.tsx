@@ -6,9 +6,16 @@ import Sidebar from "./components/Sidebar";
 import LoginModal from "./components/LoginModal";
 import SignupModal from "./components/SignupModal";
 import { useInViewOnce } from "@/hooks/useInViewOnce";
+import UserProfile from "./components/UserProfile";
+import { Inter, Playfair_Display, Poppins } from "next/font/google";
+import DeleteChatModal from "./components/DeleteChatModal";
 
 
 
+const brandFont = Poppins({
+  subsets: ["latin"],
+  weight: ["600", "700"],
+});
 
 
 type Message = {
@@ -16,9 +23,6 @@ type Message = {
   text: string;
   time: string;
 };
-
-
-
 
 
 const SUGGESTED_PROMPTS = [
@@ -70,8 +74,6 @@ export default function Home() {
   const [showLogin, setShowLogin] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
-  //const helpRef = useRef<HTMLDivElement | null>(null);
-  //const [helpVisible, setHelpVisible] = useState(false);
   const help = useInViewOnce<HTMLDivElement>();
   const why = useInViewOnce<HTMLDivElement>();
 
@@ -85,6 +87,57 @@ export default function Home() {
   const [signupLoading, setSignupLoading] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [user, setUser] = useState<{ name?: string; email?: string } | null>(null);
+  const [isTyping, setIsTyping] = useState(false);
+
+
+  function getDayLabel(time: string) {
+  const msgDate = new Date();
+  const now = new Date();
+
+  // parse time into today (since you store only time)
+  const [hourMin, period] = time.split(" ");
+  let [hour, minute] = hourMin.split(":").map(Number);
+
+  if (period === "PM" && hour !== 12) hour += 12;
+  if (period === "AM" && hour === 12) hour = 0;
+
+  msgDate.setHours(hour, minute, 0, 0);
+
+  const diffDays = Math.floor(
+    (now.setHours(0, 0, 0, 0) -
+      msgDate.setHours(0, 0, 0, 0)) /
+      (1000 * 60 * 60 * 24)
+  );
+
+  if (diffDays === 0) return "Today";
+  if (diffDays === 1) return "Yesterday";
+
+  return msgDate.toLocaleDateString([], {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+
+
+
+useEffect(() => {
+  const stored = localStorage.getItem("user");
+  if (stored) {
+    setUser(JSON.parse(stored));
+  }
+}, []);
+
+
+
+  const [chatToDelete, setChatToDelete] = useState<{
+  id: string;
+  title: string;
+} | null>(null);
+
 
 
 
@@ -110,6 +163,20 @@ const [chats, setChats] = useState([
   { id: "1", title: "First conversation" },
 ]);
 
+
+
+
+function handleRenameChat(id: string, newTitle: string) {
+  setChats((prev) =>
+    prev.map((chat) =>
+      chat.id === id
+        ? { ...chat, title: newTitle }
+        : chat
+    )
+  );
+}
+
+
 const [activeChatId, setActiveChatId] = useState<string | null>("1");
 
   
@@ -117,15 +184,40 @@ const [activeChatId, setActiveChatId] = useState<string | null>("1");
 
 function handleLogout() {
   localStorage.removeItem("isLoggedIn");
-  localStorage.removeItem("user"); // optional if you stored user
+  localStorage.removeItem("user");
+
+  setShowLogoutConfirm(false); // ✅ CLOSE MODAL
   setIsLoggedIn(false);
-  setStarted(false); // go back to landing page
+  setUser(null);               // ✅ clear user state
+  setStarted(false);
+}
+
+
+
+function isValidEmail(email: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
 
 
 async function handleSignup() {
   setSignupError("");
+
+  if (!signupName.trim()) {
+    setSignupError("Please enter your name");
+    return;
+  }
+
+  if (!isValidEmail(signupEmail)) {
+    setSignupError("Please enter a valid email address");
+    return;
+  }
+
+  if (signupPassword.length < 6) {
+    setSignupError("Password must be at least 6 characters");
+    return;
+  }
+
   setSignupLoading(true);
 
   try {
@@ -149,7 +241,7 @@ async function handleSignup() {
       return;
     }
 
-    // ✅ SUCCESS
+    
     setShowSignup(false);
     setSignupName("");
     setSignupEmail("");
@@ -165,7 +257,7 @@ async function handleSignup() {
   })
 );
 
-// ✅ update state immediately
+
 setIsLoggedIn(true);
 
   } catch (err) {
@@ -190,29 +282,6 @@ useEffect(() => {
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
-
-  /*const helpRef = useRef<HTMLDivElement | null>(null);
-  const [helpVisible, setHelpVisible] = useState(false);*/
-
-{/*useEffect(() => {
-  const observer = new IntersectionObserver(
-    ([entry]) => {
-      if (entry.isIntersecting) {
-        setHelpVisible(true);
-        observer.disconnect(); // trigger once only
-      }
-    },
-    {
-      root: null,
-      threshold: 0.35,
-    }
-  );
-
-  if (helpRef.current) observer.observe(helpRef.current);
-
-  return () => observer.disconnect();
-}, []);*/}
-
 
 
 
@@ -247,24 +316,32 @@ useEffect(() => {
   }
 
   function sendMessage(text?: string) {
-    const messageText = text ?? input;
-    if (!messageText.trim()) return;
+  const messageText = text ?? input;
+  if (!messageText.trim()) return;
 
-    const userMsg: Message = {
-      role: "user",
-      text: messageText,
-      time: getTime(),
-    };
+  const userMsg: Message = {
+    role: "user",
+    text: messageText,
+    time: getTime(),
+  };
 
+  setMessages((prev) => [...prev, userMsg]);
+  setInput("");
+
+  setIsTyping(true);
+
+  setTimeout(() => {
     const botMsg: Message = {
       role: "bot",
       text: "I'm here for you. Tell me more.",
       time: getTime(),
     };
 
-    setMessages((prev) => [...prev, userMsg, botMsg]);
-    setInput("");
-  }
+    setMessages((prev) => [...prev, botMsg]);
+    setIsTyping(false);
+  }, 800); // smooth delay
+}
+
 
   function resetChat() {
   const id = Date.now().toString();
@@ -279,99 +356,138 @@ useEffect(() => {
 }
 
 
-const Header = () => {
-  if (!authChecked) return null; // ⛔ prevents flicker
+const Header = ({ user }: { user: { name?: string; email?: string } | null }) => {
+
+  if (!authChecked) {
+    return (
+      <header className="px-6 py-5 bg-[#ECFBF5] border-b border-[#BFE8D6]">
+        <div className="flex items-center gap-3 animate-fadeIn">
+          <div className="w-4 h-4 rounded-full border-2 border-[#52AD9C]/40 border-t-[#52AD9C] animate-spin" />
+          <span className="text-sm text-[#47624F]">Loading…</span>
+        </div>
+      </header>
+    );
+  }
+  
 
   return (
-    <header className="
-  flex items-center justify-between
-  px-6 py-5
-  bg-[#ECFBF5]
-  border-b border-[#BFE8D6]
-">
-
-
-    <h2 className="text-xl font-semibold text-[#447604]">
-      HarWi 🌱
-    </h2>
-
-      {!isLoggedIn ? (
-        <button
-          onClick={() => setShowLogin(true)}
-          className="text-sm px-4 py-1.5 rounded-full
-        bg-[#1F5E46] hover:bg-[#184C39]
-        text-white text-lg font-medium
-        shadow-xl
-        transition-all
-        hover:scale-105
-        active:scale-95"
-        >
-          Login
-        </button>
-      ) : (
-        <button
-          onClick={() => {
-            localStorage.clear();
-            window.location.reload();
-          }}
-          className="text-sm px-4 py-1.5 rounded-full bg-[#E76F51] text-white"
-        >
-          Logout
-        </button>
-      )}
-    </header>
-  );
-};
-
-
-
-  {/*const Header = () => (
-  <header className="
-  flex items-center justify-between
-  px-6 py-5
-  bg-[#ECFBF5]
-  border-b border-[#BFE8D6]
-">
-
-
-    <h2 className="text-xl font-semibold text-[#447604]">
-      HarWi 🌱
-    </h2>
     
-{isLoggedIn ? (
-  <button
-    onClick={() => {
-      localStorage.clear();
-      setIsLoggedIn(false);
-      setStarted(false);
-      //window.location.reload();
-    }}
-    className="text-sm px-4 py-1.5 rounded-full bg-red-500 text-white"
-  >
-    Logout
-  </button>
+    <header className="
+
+  flex items-center justify-between
+  px-6 py-3
+  bg-[#ECFBF5]
+  border-b border-[#BFE8D6]
+">
+
+
+   <div className="flex items-center gap-3">
+  <Image
+    src="/logo.png"
+    alt="HarWi logo"
+    width={40}
+    height={40}
+    className="object-contain"
+    priority
+  />
+<h2
+  className={`${brandFont.className}
+    text-[1.45rem]
+    font-extrabold
+    tracking-wide
+    bg-gradient-to-r from-[#1F5E46] to-[#52AD9C]
+    bg-clip-text text-transparent
+  `}
+>
+  HarWi
+</h2>
+
+
+  
+</div>
+
+
+
+      {isLoggedIn ? (
+  <UserProfile
+  onRequestLogout={() => setShowLogoutConfirm(true)}
+/>
+
 ) : (
   <button
     onClick={() => setShowLogin(true)}
-    className="text-sm px-4 py-1.5 rounded-full
-        bg-[#1F5E46] hover:bg-[#184C39]
-        text-white text-lg font-medium
-        shadow-xl
-        transition-all
-        hover:scale-105
-        active:scale-95"
+    className="
+  px-5 py-1.5
+  rounded-full
+  bg-[#1F5E46]
+  text-white
+  text-sm
+  font-semibold
+  shadow-sm
+  hover:bg-[#184C39]
+  transition
+"
+
   >
     Login
   </button>
 )}
 
 
+{showLogoutConfirm && (
+  <div className="fixed inset-0 z-[999] flex items-center justify-center">
+    <div
+      className="absolute inset-0 bg-black/30 backdrop-blur-sm"
+      onClick={() => setShowLogoutConfirm(false)}
+    />
+
+    <div className="relative w-[90%] max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+      <h3 className="text-lg font-semibold text-[#1F3D2B] mb-1">
+  Log out of HarWi?
+</h3>
+
+<p className="text-sm text-[#47624F] mb-2">
+  Signed in as{" "}
+<span className="font-medium">
+  {user?.name ?? "User"}
+</span>
+
+</p>
+
+<p className="text-sm text-[#5C7F6E] mb-6">
+  You’ll need to sign in again to continue.
+</p>
+
+      <div className="flex justify-end gap-3">
+        <button
+  onClick={() => setShowLogoutConfirm(false)}
+  className="
+    px-4 py-2 rounded-lg
+    text-sm font-medium
+    text-[#47624F]
+    border border-[#DDEFE6]
+    hover:bg-[#F4FBF8]
+    transition
+  "
+>
+  Cancel
+</button>
 
 
-  </header>
-);
+        <button
+          onClick={handleLogout}
+          className="px-4 py-2 rounded-lg text-sm bg-red-600 text-white"
+        >
+          Log out
+        </button>
+      </div>
+    </div>
+  </div>
+)}
 
-*/}
+    </header>
+  );
+};
 
 
 
@@ -413,6 +529,9 @@ return (
     setShowLogin(false);
     setShowSignup(true);
   }}
+  onLoginSuccess={() => {
+    setIsLoggedIn(true);   
+  }}
 />
 )}
 {showSignup && (
@@ -433,7 +552,7 @@ return (
 )}
 
 
-    {/* 👇 KEEP YOUR EXISTING LOGIC */}
+    
     {!started ? (
       /* LANDING PAGE JSX */
 
@@ -442,23 +561,29 @@ return (
 
   /* ---------------- LANDING PAGE ---------------- */
 
-    <div className="relative overflow-x-hidden">
+    <div className="relative">
 
 
 
   {/* Header */}
-<Header />
+  <div className="fixed top-0 left-0 right-0 z-50">
+<Header user={user} />
 
+</div>
+
+<div className="pt-16">
 {/* Disclaimer bar */} 
-<div className=" text-center text-xs 
-px-6 py-2 
+<div className=" text-center text-[12px] 
+px-6 py-1.5
 bg-[#DFF5EC] 
 text-[#47624F] 
 border-b border-[#CDE8DD] 
 "> 
   Note: HarWi is an AI-powered support tool and not a replacement for professional mental health care.
    If you are in immediate distress or danger, please seek help from a qualified professional or trusted person. 
+   
    </div>
+   
 
 {/* ================= HERO SECTION ================= */}
 
@@ -504,15 +629,19 @@ border-b border-[#CDE8DD]
 >
 
     
-    <h1 className="
-      text-5xl md:text-6xl
-      font-bold tracking-tight
-      text-white
-      drop-shadow-xl
-      mb-6
-    ">
-      HarWi <span className="opacity-90">🌱</span>
-    </h1>
+    <h1
+  className={`${brandFont.className}
+    text-5xl md:text-6xl
+    font-extrabold
+    tracking-tight
+    text-white
+    drop-shadow-xl
+    mb-6
+  `}
+>
+  HarWi
+</h1>
+
 
     <p className="
       max-w-xl text-lg
@@ -544,7 +673,7 @@ border-b border-[#CDE8DD]
 </section>
 {/* ================= END HERO ================= */}
 
-
+</div>
 <div className="relative z-20 bg-white"></div>
 
 
@@ -628,7 +757,7 @@ border-b border-[#CDE8DD]
   },
 ].map((item, index) => (
   
-  /* 🔹 OUTER wrapper → entrance animation only */
+  /* OUTER wrapper → entrance animation only */
   <div
   key={item.title}
   style={{ transitionDelay: `${index * 180}ms` }} // slower stagger
@@ -640,7 +769,7 @@ border-b border-[#CDE8DD]
 
 
     
-    {/* 🔹 INNER card → hover animation only */}
+    {/*  INNER card → hover animation only */}
     <div
   className="
     p-6 rounded-2xl border border-[#DFF5EC] bg-[#ECFBF5]
@@ -701,7 +830,7 @@ border-b border-[#CDE8DD]
 >
   You don’t need the right words — just a place to start.
   <br />
-  HarWi is here to listen 🌱
+  HarWi is here to listen 
 </p>
 
 
@@ -746,12 +875,6 @@ border-b border-[#CDE8DD]
 >
 
 
-     {/*<div className="relative max-w-6xl mx-auto 
-                backdrop-blur-xl bg-white/60 
-                border border-white/40 
-                rounded-3xl shadow-xl
-                p-10 lg:p-14
-                flex flex-col lg:flex-row items-center gap-14">*/}
 
     
     {/* Image */}
@@ -884,7 +1007,7 @@ border-b border-[#CDE8DD]
   <div className="max-w-6xl mx-auto px-6 py-10 text-center">
     
     <h3 className="text-lg font-semibold text-[#1F3D2B] mb-2">
-      HarWi 🌱
+      HarWi 
     </h3>
 
     <p className="text-sm text-[#47624F] max-w-md mx-auto mb-6">
@@ -920,7 +1043,8 @@ border-b border-[#CDE8DD]
       ) : (
 
   <div className="flex flex-col h-screen">
-    <Header/>
+    <Header user={user} />
+
 
     <main className="flex flex-1 min-h-0">
 
@@ -931,6 +1055,8 @@ border-b border-[#CDE8DD]
   activeChatId={activeChatId}
   onNewChat={resetChat}
   onSelectChat={setActiveChatId}
+  onRenameChat={handleRenameChat}
+  onDeleteRequest={(chat) => setChatToDelete(chat)}
   collapsed={collapsed}
   toggleCollapse={() => setCollapsed((p) => !p)}
 />
@@ -942,72 +1068,130 @@ border-b border-[#CDE8DD]
       {/* Chat area */}
       {/* CHAT COLUMN */}
     <section className="relative flex flex-col flex-1 min-h-0 bg-gradient-to-b from-[#EFFFF8] to-[#CFF5E6]">
+      <div className="pointer-events-none absolute top-0 left-0 right-0 h-24 z-[2]
+  bg-gradient-to-b from-[#EFFFF8] to-transparent" />
+
+      {/* Side background fade */}
+<div className="pointer-events-none absolute inset-0 z-[0]">
+  <div className="absolute left-0 top-0 h-full w-32
+    bg-gradient-to-r from-[#DFF5EC] via-[#EFFFF8]/70 to-transparent" />
+
+  <div className="absolute right-0 top-0 h-full w-32
+    bg-gradient-to-l from-[#DFF5EC] via-[#EFFFF8]/70 to-transparent" />
+</div>
+
+
 
 
 
       {/* Messages */}
-<div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 pb-28 space-y-4 relative z-10">
+<div className="flex-1 overflow-y-auto px-6 py-4 pb-32 relative z-10">
+
+  <div className="max-w-3xl mx-auto space-y-4 pt-6">
 
 
-  {messages.map((msg, i) => (
-    <div
-      key={i}
-      className={`max-w-xl ${
-        msg.role === "user" ? "ml-auto text-right" : "mr-auto"
-      }`}
-    >
+
+{messages.length === 0 && (
+  <div className="mt-16 flex flex-col items-center text-center px-6">
+    <div className="mb-4 text-2xl">🌿</div>
+
+    <h3 className="text-base font-medium text-[#1F3D2B] mb-2">
+      This space is just for you
+    </h3>
+
+    <p className="text-sm text-[#5C7F6E] max-w-md leading-relaxed">
+      You can talk about anything here — stress, thoughts,
+      worries, or even things you don’t fully understand yet.
+      <br />
+      <span className="italic">There’s no pressure to be clear.</span>
+    </p>
+  </div>
+)}
+
+
+
+
+
+  {messages.map((msg, i) => {
+  const prev = messages[i - 1];
+
+  const dayLabel = getDayLabel(msg.time);
+  const prevDayLabel = prev ? getDayLabel(prev.time) : null;
+
+  const showDayHeader = !prev || dayLabel !== prevDayLabel;
+
+  return (
+    <div key={i}>
+      {/* DAY HEADER */}
+      {showDayHeader && (
+        <div className="my-6 text-center">
+          <span className="px-3 py-1 rounded-full text-xs font-medium
+            bg-[#E9FFF7] text-[#47624F] border border-[#DDEFE6]">
+            {dayLabel}
+          </span>
+        </div>
+      )}
+
+      {/* MESSAGE */}
       <div
-        className={`px-4 py-3 rounded-2xl shadow-sm ${
-          msg.role === "user"
-            ? "bg-[#6CC551] text-white rounded-br-none"
-            : "bg-[#E9FFF7] text-[#1F3D2B] rounded-bl-none"
+        className={`max-w-xl ${
+          msg.role === "user" ? "ml-auto text-right" : "mr-auto"
         }`}
       >
-        {msg.text}
-      </div>
-      <div className="text-xs text-[#47624F] mt-1">
-        {msg.time}
+        <div
+          className={`px-4 py-3 rounded-2xl shadow-sm ${
+            msg.role === "user"
+              ? "bg-[#6CC551] text-white rounded-br-none"
+              : "bg-[#F4FBF8] text-[#1F3D2B] rounded-bl-none border border-[#E1EFE8]"
+          }`}
+        >
+          {msg.text}
+        </div>
       </div>
     </div>
-  ))}
+  );
+})}
+
+
+
+  {isTyping && (
+  <div className="mr-auto max-w-xs px-4 py-2 rounded-2xl bg-[#F4FBF8] border border-[#DDEFE6] text-sm text-[#47624F] italic">
+    HarWi is typing…
+  </div>
+)}
+
   <div ref={chatEndRef} />
+  </div>
 </div>
 
 
       {/* Suggested prompts */}
       {messages.length === 0 && (
-        <div className="px-6 pb-3 flex gap-2 flex-wrap">
-          {SUGGESTED_PROMPTS.map((p) => (
-            <button
-              key={p}
-              onClick={() => sendMessage(p)}
-              className="
-  px-3 py-1 rounded-full
-  bg-[#E9FFF7]
-  text-sm text-[#1F3D2B]
-  transition-all duration-200
-  hover:bg-[#CFF5E6]
-  hover:scale-105
-  active:scale-95
-"
+  <div className="absolute bottom-28 left-0 right-0 z-30">
+    <div className="max-w-3xl mx-auto flex gap-2 flex-wrap justify-center">
 
-            >
-              {p}
-            </button>
-          ))}
-        </div>
-      )}
+      {SUGGESTED_PROMPTS.map((p) => ( 
+        <button key={p} 
+        onClick={() => sendMessage(p)} 
+        className=" px-3 py-1 rounded-full 
+        bg-[#E9FFF7] 
+        text-sm text-[#1F3D2B] 
+        transition-all 
+        duration-200 
+        hover:bg-[#CFF5E6] 
+        hover:scale-105 
+        active:scale-95 " > 
+        {p} 
+        </button> 
+      ))} 
+      </div> 
+      </div> 
+    )}
+
 
       {/* Input */}
-      <footer className="
-  sticky bottom-0
-  p-4
-  border-t border-[#52AD9C]/30
-  flex gap-3
-  bg-[#E9FFF7]
-  shadow-[0_-4px_12px_rgba(0,0,0,0.04)]
-  z-20
-">
+      <footer className="sticky bottom-0 p-4 border-t border-[#52AD9C]/30 bg-[#E9FFF7] z-20">
+  <div className="max-w-3xl mx-auto flex gap-3">
 
 
 
@@ -1016,14 +1200,15 @@ border-b border-[#CDE8DD]
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && sendMessage()}
           placeholder="Type here..."
-          className="flex-1 px-4 py-2 rounded-full bg-white outline-none border border-[#9FFCDF]"
+          className="flex-1 px-4 py-2 rounded-full bg-white text-[#0F3D2E] outline-none border border-[#9FFCDF]"
         />
         <button
           onClick={() => sendMessage()}
-          className="px-6 py-2 rounded-full bg-[#447604] hover:bg-[#3a6403] text-white"
+          className="px-6 py-2 rounded-full bg-[#52AD9C] text-white text-sm font-medium hover:bg-[#447604]"
         >
           Send
         </button>
+        </div>
       </footer>
       
 
@@ -1031,6 +1216,27 @@ border-b border-[#CDE8DD]
 
     </section>
     </main>
+
+    {chatToDelete && (
+  <DeleteChatModal
+    chatTitle={chatToDelete.title}
+    onCancel={() => setChatToDelete(null)}
+    onConfirm={() => {
+      setChats((prev) =>
+        prev.filter((c) => c.id !== chatToDelete.id)
+      );
+
+      if (activeChatId === chatToDelete.id) {
+        setActiveChatId(null);
+        setMessages([]);
+      }
+
+      setChatToDelete(null);
+    }}
+  />
+)}
+
+
 
  </div>
     )}

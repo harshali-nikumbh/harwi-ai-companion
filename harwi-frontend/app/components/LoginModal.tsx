@@ -7,9 +7,17 @@ type Props = {
   show: boolean;
   onClose: () => void;
   onSwitchToSignup: () => void;
+  onLoginSuccess: () => void; // 👈 ADD THIS
 };
 
-export default function LoginModal({ show, onClose, onSwitchToSignup }: Props) {
+
+export default function LoginModal({
+  show,
+  onClose,
+  onSwitchToSignup,
+  onLoginSuccess,
+}: Props)
+ {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -36,21 +44,24 @@ export default function LoginModal({ show, onClose, onSwitchToSignup }: Props) {
 
     const data = await res.json();
 
-    if (!res.ok || data.error) {
-      setError(data.error || "Login failed");
-      setLoading(false);
-      return;
-    }
+    if (!res.ok) {
+  setError(
+    typeof data.detail === "string"
+      ? data.detail
+      : "Invalid email or password"
+  );
+  return;
+}
+
 
     // ✅ SUCCESS
     console.log("Logged in user:", data.user);
     localStorage.setItem("isLoggedIn", "true");
-    localStorage.setItem("user", JSON.stringify(data.user)); // (optional but good)
+    localStorage.setItem("user", JSON.stringify(data.user)); 
+    onLoginSuccess(); 
     onClose();
-    window.location.reload();
+    //window.location.reload();
 
-    onClose(); // close modal
-    alert("Login successful 🌱");
 
   } catch (err) {
     setError("Server not reachable");
