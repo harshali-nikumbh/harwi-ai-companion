@@ -1,0 +1,65 @@
+# ==============================
+# Python Bytecode / Cache
+# ==============================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# ==============================
+# Virtual Environments
+# ==============================
+venv/
+.env/
+.env.*
+!.env.example
+
+# ==============================
+# IDE / Editor Files
+# ==============================
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ==============================
+# OS Generated Files
+# ==============================
+.DS_Store
+Thumbs.db
+
+# ==============================
+# Logs & Runtime Files
+# ==============================
+*.log
+logs/
+*.pid
+
+# ==============================
+# Test / Coverage Reports
+# ==============================
+.coverage
+htmlcov/
+.pytest_cache/
+
+# ==============================
+# LLM / Agent Artifacts
+# ==============================
+memory/
+cache/
+agent_runs/
+*.sqlite3
+
+# ==============================
+# Docker
+# ==============================
+__docker__/
+*.tar
+
+# ==============================
+# Secrets (CRITICAL)
+# ==============================
+*.pem
+*.key
+secrets/
+credentials.json
