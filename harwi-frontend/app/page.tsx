@@ -98,10 +98,12 @@ export default function Home() {
 
   // parse time into today (since you store only time)
   const [hourMin, period] = time.split(" ");
-  let [hour, minute] = hourMin.split(":").map(Number);
+  let hour = parseInt(hourMin.split(":")[0], 10);
+  const minute = parseInt(hourMin.split(":")[1], 10);
 
   if (period === "PM" && hour !== 12) hour += 12;
   if (period === "AM" && hour === 12) hour = 0;
+
 
   msgDate.setHours(hour, minute, 0, 0);
 
@@ -315,7 +317,7 @@ useEffect(() => {
     });
   }
 
-  function sendMessage(text?: string) {
+  async function sendMessage(text?: string) {
   const messageText = text ?? input;
   if (!messageText.trim()) return;
 
@@ -327,20 +329,41 @@ useEffect(() => {
 
   setMessages((prev) => [...prev, userMsg]);
   setInput("");
-
   setIsTyping(true);
 
-  setTimeout(() => {
+  try {
+    const res = await fetch("http://127.0.0.1:8000/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user_id: "frontend-user",
+        message: messageText,
+      }),
+    });
+
+    const data = await res.json();
+
     const botMsg: Message = {
       role: "bot",
-      text: "I'm here for you. Tell me more.",
+      text: data.reply,
       time: getTime(),
     };
 
     setMessages((prev) => [...prev, botMsg]);
+  } catch (e) {
+    setMessages((prev) => [
+      ...prev,
+      {
+        role: "bot",
+        text: "Sorry, something went wrong.",
+        time: getTime(),
+      },
+    ]);
+  } finally {
     setIsTyping(false);
-  }, 800); // smooth delay
+  }
 }
+
 
 
   function resetChat() {

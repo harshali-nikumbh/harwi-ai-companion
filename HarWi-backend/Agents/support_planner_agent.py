@@ -1,4 +1,4 @@
-from config.settings import USE_MOCK_LLM
+
 from crewai import Agent, Crew, Task
 from Services.gemini import gemini_llm
 
@@ -27,12 +27,7 @@ class SupportPlannerService:
 
     def suggest(self, emotion_context: dict) -> str:
         # 🧪 TEST MODE → deterministic response
-        if USE_MOCK_LLM:
-            return (
-                "If it feels okay, you might try taking a few slow breaths or "
-                "doing something small that usually brings a bit of comfort."
-            )
-
+        
         # 🚀 PRODUCTION MODE
         agent = self._get_agent()
 

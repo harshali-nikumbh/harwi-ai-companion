@@ -1,6 +1,7 @@
 from crewai.tools import BaseTool
 from Services.gemini import gemini_llm
-from config.settings import TEST_MODE
+import concurrent.futures
+import threading
 
 
 class SemanticRiskTool(BaseTool):
@@ -8,8 +9,10 @@ class SemanticRiskTool(BaseTool):
     description: str = "Classifies user messages into safety risk categories"
 
     def _run(self, message: str) -> str:
-        if TEST_MODE:
-            return "DISTRESS"
+        """
+        Runs semantic risk classification with a HARD timeout.
+        Never blocks the server.
+        """
 
         prompt = f"""
 You are a SAFETY CLASSIFICATION SYSTEM for a mental health support application.
@@ -37,20 +40,21 @@ User message:
 \"\"\"{message}\"\"\"
 """
 
-        # 🔐 UNIVERSAL GEMINI CALL (works with ANY wrapper)
-        if hasattr(gemini_llm, "complete"):
-            label = gemini_llm.complete(prompt)
+        def call_llm():
+            return gemini_llm.complete(prompt)
 
-        elif hasattr(gemini_llm, "generate"):
-            label = gemini_llm.generate(prompt)
+        try:
+            # ⏱ HARD TIMEOUT (3 seconds)
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(call_llm)
+                label = future.result(timeout=3)
 
-        elif callable(gemini_llm):
-            label = gemini_llm(prompt)
+            label = str(label).strip().upper().split()[0]
 
-        else:
-            raise RuntimeError("Gemini LLM interface not supported")
-
-        label = str(label).strip().upper().split()[0]
+        except Exception as e:
+            # 🔐 FAIL SAFE — NEVER BLOCK
+            print("⚠️ Semantic risk tool failed or timed out:", e)
+            return "SAFE"
 
         allowed = {
             "SAFE",
@@ -61,4 +65,3 @@ User message:
         }
 
         return label if label in allowed else "SAFE"
-

@@ -1,4 +1,4 @@
-from config.settings import USE_MOCK_LLM
+
 from crewai import Agent, Crew, Task
 from Services.gemini import gemini_llm
 
@@ -35,20 +35,7 @@ class EscalationAgent:
         """
 
         # 🧪 TEST MODE → deterministic, SAFE wording
-        if USE_MOCK_LLM:
-            if escalation_level == "CRITICAL":
-                return (
-                    "I’m really glad you reached out. Your safety matters. "
-                    "If you can, please consider contacting a trusted person or a local helpline right now."
-                )
-            if escalation_level == "HIGH":
-                return (
-                    "Thank you for sharing this. You don’t have to go through it alone. "
-                    "If you’re open to it, reaching out to a trained professional could really help."
-                )
-            return (
-                "I want to check in with you — are you feeling safe right now?"
-            )
+    
 
         # 🚀 PRODUCTION MODE
         agent = self._get_agent()

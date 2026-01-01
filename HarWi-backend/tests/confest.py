@@ -7,4 +7,4 @@ def enable_mock_llm():
     """
     Automatically enable mock mode for all tests.
     """
-    os.environ["USE_MOCK_LLM"] = "true"
+    os.environ["USE_MOCK_LLM"] = "false"

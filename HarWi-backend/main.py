@@ -11,6 +11,9 @@ from starlette.config import Config
 from starlette.requests import Request
 from starlette.middleware.sessions import SessionMiddleware
 from fastapi.responses import RedirectResponse
+from orchestrator.orchestrator import HarWiOrchestrator
+
+orchestrator = HarWiOrchestrator()
 
 
 
@@ -181,3 +184,15 @@ async def google_callback(request: Request):
         print("GOOGLE AUTH ERROR:", e)
         raise HTTPException(status_code=500, detail="Google authentication failed")
 
+
+class ChatRequest(BaseModel):
+    user_id: str
+    message: str
+
+@app.post("/chat")
+def chat(request: ChatRequest):
+    response = orchestrator.handle_message(
+        user_message=request.message,
+        user_id=request.user_id
+    )
+    return response

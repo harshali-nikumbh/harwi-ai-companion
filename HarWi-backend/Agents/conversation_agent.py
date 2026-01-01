@@ -1,4 +1,4 @@
-from config.settings import USE_MOCK_LLM
+
 from crewai import Agent, Crew, Task
 from Services.gemini import gemini_llm
 
@@ -28,12 +28,7 @@ class ConversationService:
         return self._agent
 
     def respond(self, user_message: str, emotion_context: dict) -> str:
-        # 🧪 TEST MODE → NO AGENT, NO CREW, NO LLM
-        if USE_MOCK_LLM:
-            return (
-                "I hear you. Feeling lonely can be really heavy, "
-                "and it makes sense to feel this way. You don’t have to face it alone."
-            )
+        
 
         # 🚀 PRODUCTION MODE
         agent = self._get_agent()

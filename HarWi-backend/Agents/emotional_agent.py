@@ -1,4 +1,4 @@
-from config.settings import USE_MOCK_LLM
+
 from crewai import Agent, Crew, Task
 from Services.gemini import gemini_llm
 import json
@@ -30,14 +30,7 @@ class EmotionalService:
         return self._agent
 
     def analyze(self, user_message: str, history=None) -> dict:
-        # 🧪 TEST MODE → deterministic output
-        if USE_MOCK_LLM:
-            return {
-                "emotion": "lonely",
-                "risk_level": "medium",
-                "signals": ["lonely", "tired"],
-                "confidence": 0.6
-            }
+        
 
         # 🚀 PRODUCTION MODE
         agent = self._get_agent()
