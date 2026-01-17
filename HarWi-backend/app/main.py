@@ -12,9 +12,18 @@ from starlette.requests import Request
 from starlette.middleware.sessions import SessionMiddleware
 from fastapi.responses import RedirectResponse
 from orchestrator.orchestrator import HarWiOrchestrator
+from bson import ObjectId
+from bson.errors import InvalidId
+from fastapi import status
+from pydantic import BaseModel
+
 
 orchestrator = HarWiOrchestrator()
 
+
+
+class RenameChatRequest(BaseModel):
+    title: str
 
 
 class LoginRequest(BaseModel):
@@ -55,6 +64,9 @@ app.add_middleware(
 client = MongoClient("mongodb://127.0.0.1:27017")
 db = client["harwi"]
 users_collection = db["users"]
+chats_collection = db["chats"]
+messages_collection = db["messages"]
+
 
 @app.get("/")
 def root():
@@ -188,11 +200,173 @@ async def google_callback(request: Request):
 class ChatRequest(BaseModel):
     user_id: str
     message: str
+    chat_id: str | None = None
+
+
+
+
+
+def create_chat(user_id: str, first_message: str):
+    chat = {
+        "user_id": user_id,
+        "title": first_message[:40],
+        "created_at": datetime.utcnow(),
+        "updated_at": datetime.utcnow()
+    }
+    result = chats_collection.insert_one(chat)
+    return str(result.inserted_id)
+
+
+def save_message(chat_id: str, role: str, content: str):
+    messages_collection.insert_one({
+        "chat_id": ObjectId(chat_id),
+        "role": role,
+        "content": content,
+        "timestamp": datetime.utcnow()
+    })
+
 
 @app.post("/chat")
 def chat(request: ChatRequest):
-    response = orchestrator.handle_message(
-        user_message=request.message,
-        user_id=request.user_id
+
+    # 1️⃣ Create or reuse chat
+    if request.chat_id is None:
+        chat_id = create_chat(request.user_id, request.message)
+    else:
+        chat_id = request.chat_id
+
+    # 2️⃣ Save user message
+    save_message(chat_id, "user", request.message)
+
+    # 3️⃣ Get AI response (SAFE)
+    try:
+        response = orchestrator.handle_message(
+            user_message=request.message,
+            user_id=request.user_id
+        )
+        reply = response.get("reply", "")
+    except Exception as e:
+        print("AI ERROR:", e)
+        reply = "⚠️ AI is temporarily unavailable. Your message was saved."
+
+    # 4️⃣ Save assistant message (always)
+    save_message(chat_id, "assistant", reply)
+
+    # 5️⃣ Update chat timestamp
+    chats_collection.update_one(
+        {"_id": ObjectId(chat_id)},
+        {"$set": {"updated_at": datetime.utcnow()}}
     )
-    return response
+
+    return {
+        "chat_id": chat_id,
+        "reply": reply
+    }
+
+
+from bson.errors import InvalidId
+
+@app.get("/chats/{chat_id}")
+def get_chat_messages(chat_id: str):
+    try:
+        chat_object_id = ObjectId(chat_id)
+    except InvalidId:
+        raise HTTPException(status_code=400, detail="Invalid chat ID")
+
+    messages = messages_collection.find(
+        {"chat_id": chat_object_id}
+    ).sort("timestamp", 1)
+
+    result = []
+    for m in messages:
+        result.append({
+            "role": m["role"],
+            "content": m["content"],
+            "timestamp": m["timestamp"].isoformat()
+        })
+
+    return result
+
+
+
+
+
+@app.get("/chats")
+def get_user_chats(user_id: str):
+    chats = chats_collection.find(
+        {"user_id": user_id},
+        {"title": 1, "created_at": 1}
+    ).sort("updated_at", -1)
+
+    return [
+        {
+            "chat_id": str(chat["_id"]),
+            "title": chat["title"]
+        }
+        for chat in chats
+    ]
+
+
+@app.delete("/chats/{chat_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_chat(chat_id: str):
+    try:
+        chat_object_id = ObjectId(chat_id)
+    except InvalidId:
+        raise HTTPException(status_code=400, detail="Invalid chat ID")
+
+    # 1️⃣ Delete all messages of this chat
+    messages_collection.delete_many({"chat_id": chat_object_id})
+
+    # 2️⃣ Delete the chat itself
+    result = chats_collection.delete_one({"_id": chat_object_id})
+
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Chat not found")
+
+    return
+
+
+
+@app.delete("/chats/{chat_id}")
+def delete_chat(chat_id: str):
+    try:
+        chat_object_id = ObjectId(chat_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid chat ID")
+
+    # delete messages first
+    messages_collection.delete_many(
+        {"chat_id": chat_object_id}
+    )
+
+    # delete chat
+    result = chats_collection.delete_one(
+        {"_id": chat_object_id}
+    )
+
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Chat not found")
+
+    return {"status": "deleted"}
+
+
+@app.put("/chats/{chat_id}")
+def rename_chat(chat_id: str, data: RenameChatRequest):
+    try:
+        result = chats_collection.update_one(
+            {"_id": ObjectId(chat_id)},
+            {
+                "$set": {
+                    "title": data.title,
+                    "updated_at": datetime.utcnow()
+                }
+            }
+        )
+
+        if result.matched_count == 0:
+            raise HTTPException(status_code=404, detail="Chat not found")
+
+        return {"message": "Chat renamed"}
+    except Exception as e:
+        print("RENAME ERROR:", e)
+        raise HTTPException(status_code=500, detail="Rename failed")

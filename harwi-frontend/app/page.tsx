@@ -9,7 +9,28 @@ import { useInViewOnce } from "@/hooks/useInViewOnce";
 import UserProfile from "./components/UserProfile";
 import { Inter, Playfair_Display, Poppins } from "next/font/google";
 import DeleteChatModal from "./components/DeleteChatModal";
+import LandingPage from "./components/LandingPage";
+import ChatPage from "./components/ChatPage";
+import toast from "react-hot-toast";
 
+
+
+
+
+type ChatResponse = {
+  chat_id: string;
+  title: string;
+};
+
+type MessageResponse = {
+  role: "user" | "assistant";
+  content: string;
+  timestamp: string;
+};
+
+
+
+const DRAFT_CHAT_ID = "__draft__";
 
 
 const brandFont = Poppins({
@@ -31,6 +52,14 @@ const SUGGESTED_PROMPTS = [
   "I feel anxious",
   "I feel lonely",
 ];
+
+const GENTLE_NUDGES = [
+  "I’m here with you.",
+  "You can take your time.",
+  "Would you like to share a little more?",
+  "No rush — I’m listening.",
+];
+
 
 const WHY_HARWI_SLIDES = [
   {
@@ -90,6 +119,36 @@ export default function Home() {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [user, setUser] = useState<{ name?: string; email?: string } | null>(null);
   const [isTyping, setIsTyping] = useState(false);
+  const [isNewChat, setIsNewChat] = useState(false);
+  const messageSoundRef = useRef<HTMLAudioElement | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [showNudge, setShowNudge] = useState(false);
+  const [nudgeText, setNudgeText] = useState("");
+
+
+  useEffect(() => {
+  if (messages.length === 0 || isTyping) return;
+
+  const timer = setTimeout(() => {
+    const random =
+      GENTLE_NUDGES[Math.floor(Math.random() * GENTLE_NUDGES.length)];
+    setNudgeText(random);
+    setShowNudge(true);
+  }, 8000); // 8 seconds of silence
+
+  return () => clearTimeout(timer);
+}, [messages, isTyping]);
+
+
+  
+
+  useEffect(() => {
+  messageSoundRef.current = new Audio("/sounds/message.mp3");
+  messageSoundRef.current.volume = 0.25; // very soft
+}, []);
+
+  
+
 
 
   function getDayLabel(time: string) {
@@ -122,6 +181,7 @@ export default function Home() {
     year: "numeric",
   });
 }
+
 
 
 
@@ -161,14 +221,92 @@ useEffect(() => {
 }, []);
 
 
-const [chats, setChats] = useState([
-  { id: "1", title: "First conversation" },
-]);
+const [chats, setChats] = useState<
+  { id: string; title: string }[]
+>([]);
 
 
 
 
-function handleRenameChat(id: string, newTitle: string) {
+
+useEffect(() => {
+  if (!isLoggedIn) return;
+  if (!user || !user.email) return;
+
+  const controller = new AbortController();
+
+  fetch(`http://127.0.0.1:8000/chats?user_id=${user.email}`, {
+    signal: controller.signal,
+  })
+    .then((res) => {
+      if (!res.ok) throw new Error("Failed to fetch chats");
+      return res.json();
+    })
+    .then((data) => {
+      setChats(
+        data.map((c: ChatResponse) => ({
+
+          id: c.chat_id,
+          title: c.title,
+        }))
+      );
+    })
+    .catch((err) => {
+      if (err.name !== "AbortError") {
+        console.error("Chat fetch error:", err);
+      }
+    });
+
+  return () => controller.abort();
+}, [isLoggedIn, user?.email]);
+
+
+
+
+
+async function handleSelectChat(chatId: string) {
+  if (!chatId) return;
+
+  if (chatId === DRAFT_CHAT_ID) {
+    setActiveChatId(DRAFT_CHAT_ID);
+    setMessages([]);
+    setIsNewChat(true);
+    return;
+  }
+
+  setActiveChatId(chatId);
+  setIsNewChat(false);
+  setMessages([]);
+
+  try {
+    const res = await fetch(`http://127.0.0.1:8000/chats/${chatId}`);
+
+    if (!res.ok) throw new Error("Failed to load chat");
+
+    const data = await res.json();
+
+    setMessages(
+      data.map((m: MessageResponse) => ({
+
+        role: m.role === "assistant" ? "bot" : "user",
+        text: m.content,
+        time: new Date(m.timestamp).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      }))
+    );
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+
+
+
+
+async function handleRenameChat(id: string, newTitle: string) {
+  // instant UI update (optimistic)
   setChats((prev) =>
     prev.map((chat) =>
       chat.id === id
@@ -176,10 +314,24 @@ function handleRenameChat(id: string, newTitle: string) {
         : chat
     )
   );
+
+  try {
+    await fetch(`http://127.0.0.1:8000/chats/${id}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ title: newTitle }),
+    });
+  } catch (e) {
+    console.error("Rename failed:", e);
+  }
 }
 
 
-const [activeChatId, setActiveChatId] = useState<string | null>("1");
+
+const [activeChatId, setActiveChatId] = useState<string | null>(null);
+
 
   
 
@@ -188,9 +340,9 @@ function handleLogout() {
   localStorage.removeItem("isLoggedIn");
   localStorage.removeItem("user");
 
-  setShowLogoutConfirm(false); // ✅ CLOSE MODAL
+  setShowLogoutConfirm(false); 
   setIsLoggedIn(false);
-  setUser(null);               // ✅ clear user state
+  setUser(null);              
   setStarted(false);
 }
 
@@ -271,6 +423,8 @@ setIsLoggedIn(true);
 
 
 
+
+
 const [scrollY, setScrollY] = useState(0);
 
 useEffect(() => {
@@ -317,7 +471,11 @@ useEffect(() => {
     });
   }
 
-  async function sendMessage(text?: string) {
+
+
+
+
+async function sendMessage(text?: string) {
   const messageText = text ?? input;
   if (!messageText.trim()) return;
 
@@ -331,26 +489,47 @@ useEffect(() => {
   setInput("");
   setIsTyping(true);
 
+  const isDraft = !activeChatId || activeChatId === DRAFT_CHAT_ID;
+
   try {
     const res = await fetch("http://127.0.0.1:8000/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        user_id: "frontend-user",
+        user_id: user?.email ?? "anonymous",
         message: messageText,
+        chat_id: isDraft ? null : activeChatId,
       }),
     });
 
+    if (!res.ok) throw new Error("Chat request failed");
+
     const data = await res.json();
 
-    const botMsg: Message = {
+    if (isDraft) {
+      setActiveChatId(data.chat_id);
+      setIsNewChat(false);
+
+      setChats((prev) => [
+        { id: data.chat_id, title: messageText.slice(0, 40) },
+        ...prev,
+      ]);
+    }
+
+    setMessages((prev) => {
+  messageSoundRef.current?.play().catch(() => {});
+  return [
+    ...prev,
+    {
       role: "bot",
       text: data.reply,
       time: getTime(),
-    };
+    },
+  ];
+});
 
-    setMessages((prev) => [...prev, botMsg]);
   } catch (e) {
+    console.error(e);
     setMessages((prev) => [
       ...prev,
       {
@@ -366,17 +545,15 @@ useEffect(() => {
 
 
 
+
   function resetChat() {
-  const id = Date.now().toString();
-
-  setChats((prev) => [
-    { id, title: "New chat" },
-    ...prev,
-  ]);
-
-  setActiveChatId(id);
+  setActiveChatId(DRAFT_CHAT_ID);
   setMessages([]);
+  setIsNewChat(true);
 }
+
+
+
 
 
 const Header = ({ user }: { user: { name?: string; email?: string } | null }) => {
@@ -577,12 +754,8 @@ return (
 
     
     {!started ? (
-      /* LANDING PAGE JSX */
-
-
-
-
-  /* ---------------- LANDING PAGE ---------------- */
+      <LandingPage>
+      
 
     <div className="relative">
 
@@ -1048,7 +1221,9 @@ border-b border-[#CDE8DD]
     </p>
   </div>
 </footer>
+
 </div>
+</LandingPage>
 
 
 
@@ -1064,6 +1239,7 @@ border-b border-[#CDE8DD]
 
   /* ---------------- CHAT PAGE ---------------- */
       ) : (
+        <ChatPage>
 
   <div className="flex flex-col h-screen">
     <Header user={user} />
@@ -1076,8 +1252,9 @@ border-b border-[#CDE8DD]
   <Sidebar
   chats={chats}
   activeChatId={activeChatId}
+  isNewChat={isNewChat}
   onNewChat={resetChat}
-  onSelectChat={setActiveChatId}
+  onSelectChat={handleSelectChat}
   onRenameChat={handleRenameChat}
   onDeleteRequest={(chat) => setChatToDelete(chat)}
   collapsed={collapsed}
@@ -1162,12 +1339,13 @@ border-b border-[#CDE8DD]
         }`}
       >
         <div
-          className={`px-4 py-3 rounded-2xl shadow-sm ${
-            msg.role === "user"
-              ? "bg-[#6CC551] text-white rounded-br-none"
-              : "bg-[#F4FBF8] text-[#1F3D2B] rounded-bl-none border border-[#E1EFE8]"
-          }`}
-        >
+  className={`message-fade px-4 py-3 rounded-2xl shadow-sm ${
+    msg.role === "user"
+      ? "bg-[#6CC551] text-white rounded-br-none"
+      : "bg-[#F4FBF8] text-[#1F3D2B] rounded-bl-none border border-[#E1EFE8]"
+  }`}
+>
+
           {msg.text}
         </div>
       </div>
@@ -1178,8 +1356,29 @@ border-b border-[#CDE8DD]
 
 
   {isTyping && (
-  <div className="mr-auto max-w-xs px-4 py-2 rounded-2xl bg-[#F4FBF8] border border-[#DDEFE6] text-sm text-[#47624F] italic">
-    HarWi is typing…
+  <div className="mr-auto max-w-xs px-4 py-2 rounded-2xl bg-[#F4FBF8] border border-[#DDEFE6] text-sm text-[#47624F] italic flex items-center gap-1">
+    HarWi is typing
+    <span className="typing-dots">
+      <span>.</span>
+      <span>.</span>
+      <span>.</span>
+    </span>
+  </div>
+)}
+
+{showNudge && messages.length > 0 && !isTyping && (
+  <div className="my-6 flex justify-center">
+    <div className="
+      px-4 py-2
+      text-sm italic
+      text-[#5C7F6E]
+      bg-[#E9FFF7]
+      border border-[#DDEFE6]
+      rounded-full
+      animate-fadeIn
+    ">
+      {nudgeText}
+    </div>
   </div>
 )}
 
@@ -1219,12 +1418,16 @@ border-b border-[#CDE8DD]
 
 
         <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && sendMessage()}
-          placeholder="Type here..."
-          className="flex-1 px-4 py-2 rounded-full bg-white text-[#0F3D2E] outline-none border border-[#9FFCDF]"
-        />
+  value={input}
+  onChange={(e) => {
+    setInput(e.target.value);
+    setShowNudge(false);
+  }}
+  onKeyDown={(e) => e.key === "Enter" && sendMessage()}
+  placeholder="Type here..."
+  className="flex-1 px-4 py-2 rounded-full bg-white text-[#0F3D2E] outline-none border border-[#9FFCDF]"
+/>
+
         <button
           onClick={() => sendMessage()}
           className="px-6 py-2 rounded-full bg-[#52AD9C] text-white text-sm font-medium hover:bg-[#447604]"
@@ -1242,9 +1445,17 @@ border-b border-[#CDE8DD]
 
     {chatToDelete && (
   <DeleteChatModal
-    chatTitle={chatToDelete.title}
-    onCancel={() => setChatToDelete(null)}
-    onConfirm={() => {
+  chatTitle={chatToDelete.title}
+  loading={isDeleting}
+  onCancel={() => setChatToDelete(null)}
+  onConfirm={async () => {
+    setIsDeleting(true);
+
+    try {
+      await fetch(`http://127.0.0.1:8000/chats/${chatToDelete.id}`, {
+        method: "DELETE",
+      });
+
       setChats((prev) =>
         prev.filter((c) => c.id !== chatToDelete.id)
       );
@@ -1252,16 +1463,26 @@ border-b border-[#CDE8DD]
       if (activeChatId === chatToDelete.id) {
         setActiveChatId(null);
         setMessages([]);
+        setIsNewChat(false);
+        setInput("");
       }
 
+      toast.success("Chat deleted");
       setChatToDelete(null);
-    }}
-  />
+    } catch (err) {
+      toast.error("Failed to delete chat");
+    } finally {
+      setIsDeleting(false);
+    }
+  }}
+/>
+
 )}
 
 
 
  </div>
+ </ChatPage>
     )}
   </>
 );

@@ -14,6 +14,7 @@ type Chat = {
 type SidebarProps = {
   chats: Chat[];
   activeChatId: string | null;
+  isNewChat: boolean;
   onNewChat: () => void;
   onSelectChat: (id: string) => void;
   onRenameChat: (id: string, title: string) => void;
@@ -26,6 +27,7 @@ type SidebarProps = {
 export default function Sidebar({
   chats,
   activeChatId,
+  isNewChat,
   onNewChat,
   onSelectChat,
   onRenameChat,
@@ -71,60 +73,80 @@ useEffect(() => {
       `}
     >
       {/* Top actions */}
-      <div className="p-3 flex items-center justify-between">
-        {!collapsed && (
-          <button
-            onClick={onNewChat}
-            className="flex-1 mr-2 px-3 py-2 rounded-lg bg-[#52AD9C] text-white text-sm font-medium hover:bg-[#447604]"
-          >
-            + New Chat
-          </button>
-        )}
+      <div className="p-3 flex items-center gap-2">
+  {!collapsed && (
+    <button
+      onClick={() => {
+        if (!isNewChat) onNewChat();
+      }}
+      className={`
+        flex-1
+        h-10
+        rounded-full
+        text-sm
+        font-medium
+        transition-all
+        ${
+          isNewChat
+            ? "bg-[#EAF7F1] text-[#9CBFB0] cursor-default"
+            : "bg-[#52AD9C] text-white hover:bg-[#447604]"
+        }
+      `}
+    >
+      + New Chat
+    </button>
+  )}
 
-        <button
-  onClick={toggleCollapse}
-  className="
-    w-9 h-9
-    rounded-lg
-    bg-[#52AD9C]
-    text-white
-    hover:bg-[#447604]
-    hover:scale-105
-    transition
-    flex items-center justify-center
-    font-semibold
-  "
->
-  ☰
-</button>
+  <button
+    onClick={toggleCollapse}
+    className="
+      h-10 w-10
+      rounded-full
+      bg-[#52AD9C]
+      text-white
+      hover:bg-[#447604]
+      transition
+      flex items-center justify-center
+      text-lg
+    "
+  >
+    ☰
+  </button>
+</div>
 
-
-      </div>
 
       {/* Chat history */}
       <div className="flex-1 overflow-y-auto px-2 space-y-1">
+        {isNewChat && !collapsed && (
+    <div className="px-3 py-2 mb-2 rounded-xl bg-[#F4FBF8] text-sm text-[#6B8074] italic">
+      New chat (not saved yet)
+    </div>
+  )}
         {chats.map((chat) => (
           <div
   key={chat.id}
   className="relative group"
 >
   <button
-    onClick={() => onSelectChat(chat.id)}
-    className={`
-      relative w-full text-left px-3 py-2 pl-4
-      rounded-lg text-sm truncate
-      transition-all duration-200
-      ${
-        chat.id === activeChatId
-          ? "bg-[#ECFBF5] text-[#1F3D2B] font-medium"
-          : "text-[#47624F] hover:bg-[#F1FFF8]"
-      }
-    `}
-  >
+  onClick={() => onSelectChat(chat.id)}
+  className={`
+    w-full flex items-center gap-3
+    px-3 py-2 rounded-xl
+    text-sm truncate
+    transition-all
+    ${
+      chat.id === activeChatId
+        ? "bg-[#ECFBF5] text-[#1F3D2B] font-medium shadow-sm"
+        : "text-[#47624F] hover:bg-[#F4FBF8]"
+    }
+  `}
+>
+
     {/* Active indicator */}
     {chat.id === activeChatId && (
-      <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-full bg-[#52AD9C]" />
-    )}
+  <span className="w-1 h-5 bg-[#52AD9C] rounded-full" />
+)}
+
 
     {!collapsed && editingChatId === chat.id ? (
   <input
@@ -205,7 +227,7 @@ useEffect(() => {
     setEditingTitle(chat.title);
     setMenuOpenId(null);
 
-    // ⬇️ auto-select text on next render
+    
     setTimeout(() => {
       const input = document.querySelector<HTMLInputElement>(
         `input[data-chat-id="${chat.id}"]`
