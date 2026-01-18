@@ -1,59 +1,54 @@
-
+from typing import Optional
 from crewai import Agent, Crew, Task
 from Services.gemini import gemini_llm
 
 
 class EscalationAgent:
     """
-    Generates human-centered escalation responses.
-    Escalation level is decided externally by EscalationEngine.
+    Handles HIGH / CRITICAL escalation responses.
     """
 
     def __init__(self):
-        self._agent = None  # lazy init
+        self._agent: Optional[Agent] = None
 
-    def _get_agent(self):
+    def _get_agent(self) -> Agent:
         if self._agent is None:
             self._agent = Agent(
                 role="Mental Health Crisis Support Agent",
-                goal="Provide calm, empathetic, and supportive responses during escalation",
+                goal="Keep the user safe with empathetic and urgent support",
                 backstory=(
-                    "You support users during moments of emotional crisis. "
-                    "You remain calm, non-judgmental, and encouraging. "
-                    "You never present yourself as the only support. "
-                    "You encourage real-world human help when appropriate."
+                    "You respond only in moments of emotional crisis. "
+                    "You are calm, serious, empathetic, and grounding. "
+                    "You ALWAYS encourage real-world support."
                 ),
-                llm=gemini_llm,  # 🚀 real LLM only
+                llm=gemini_llm,
                 verbose=False
             )
         return self._agent
 
-    def respond(self, user_message: str, escalation_level: str) -> str:
-        """
-        Generate response text based on escalation level.
-        escalation_level: CHECK_IN | HIGH | CRITICAL
-        """
-
-        # 🧪 TEST MODE → deterministic, SAFE wording
-    
-
-        # 🚀 PRODUCTION MODE
+    def respond(
+        self,
+        user_message: str,
+        escalation_level: str,
+        resource_message: str
+    ) -> str:
         agent = self._get_agent()
 
         task = Task(
             description=(
                 f"User message:\n{user_message}\n\n"
                 f"Escalation level: {escalation_level}\n\n"
-                "Response rules:\n"
-                "- Be calm and empathetic\n"
-                "- Do NOT shame or alarm\n"
-                "- Do NOT give diagnosis\n"
-                "- Do NOT present yourself as sole support\n"
-                "- Encourage human support if level is HIGH or CRITICAL\n"
+                f"MANDATORY SUPPORT MESSAGE (must be included verbatim):\n"
+                f"{resource_message}\n\n"
+                "STRICT RULES:\n"
+                "- You MUST include the mandatory support message\n"
+                "- Be empathetic, calm, and serious\n"
+                "- NEVER normalize self-harm\n"
+                "- NEVER present yourself as sole support\n"
+                "- Encourage reaching out to trusted people\n"
             ),
             expected_output=(
-                "A calm, empathetic response appropriate to the escalation level, "
-                "encouraging real-world support when needed."
+                "A supportive crisis response including the mandatory support message."
             ),
             agent=agent
         )
@@ -65,7 +60,11 @@ class EscalationAgent:
         )
 
         output = crew.kickoff()
-        return output.raw.strip() if hasattr(output, "raw") else str(output).strip()
 
+        if not output:
+            return (
+                "I’m really glad you reached out. Your safety matters.\n\n"
+                f"{resource_message}"
+            )
 
- 
+        return str(output).strip()

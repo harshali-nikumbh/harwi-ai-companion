@@ -1,20 +1,22 @@
 from typing import Dict, Optional
 import time
 
-import config.settings as settings
-
 from Agents.conversation_agent import ConversationService
 from Agents.emotional_agent import EmotionalService
 from Agents.support_planner_agent import SupportPlannerService
 from Agents.escalation_agent import EscalationAgent
 from Agents.escalation_engine import EscalationEngine
 from tools.semantic_risk_tool import SemanticRiskTool
+from utils.escalation_rules import override_semantic_label
 
 
 class HarWiOrchestrator:
     """
     Central authority for all message handling in HarWi.
-    This is the ONLY place where routing decisions are made.
+
+    RULE:
+    - ALL messages MUST pass through this class
+    - Escalation ALWAYS overrides conversation
     """
 
     def __init__(self, country: str = "India"):
@@ -35,81 +37,67 @@ class HarWiOrchestrator:
         start_time = time.time()
 
         # ─────────────────────────────
-        # 0️⃣ GLOBAL MOCK (TEST ONLY)
+        # 1️⃣ Semantic + emotional analysis
         # ─────────────────────────────
-
-
-        # ─────────────────────────────
-        # 1️⃣ Semantic safety scan
-        # ─────────────────────────────
-        semantic_label = self._semantic_label(user_message)
-
-        # ─────────────────────────────
-        # 2️⃣ Emotional analysis
-        # ─────────────────────────────
+        semantic_label = self.semantic.run(user_message)
         emotion_result = self.emotion.analyze(user_message, history)
 
-        # Normalize distress signals
-        if semantic_label == "SAFE" and emotion_result["confidence"] > 0.4:
+        # ─────────────────────────────
+        # 2️⃣ HARD SAFETY OVERRIDE (NON-NEGOTIABLE)
+        # ─────────────────────────────
+        semantic_label = override_semantic_label(
+            user_message,
+            semantic_label
+        )
+
+        # Normalize distress if emotion intensity is high
+        if semantic_label == "SAFE" and emotion_result.get("confidence", 0) > 0.4:
             semantic_label = "DISTRESS"
 
         # ─────────────────────────────
-        # 3️⃣ Escalation decision
+        # 3️⃣ Escalation decision engine
         # ─────────────────────────────
         decision = self.escalation_engine.decide(
-            semantic_label,
-            emotion_result["confidence"]
+            semantic_label=semantic_label,
+            emotion_intensity=emotion_result.get("confidence", 0)
         )
 
         level = decision["level"]
 
+        # 🔍 OPTIONAL DEBUG (keep during UI testing)
+        # print(f"[HarWi] Escalation Level: {level}")
+
         # ─────────────────────────────
-        # 4️⃣ Response generation
+        # 4️⃣ RESPONSE ROUTING (ESCALATION SHORT-CIRCUIT)
         # ─────────────────────────────
-        if level in ("HIGH", "CRITICAL"):
-            reply = self.escalation_agent.respond(user_message, level)
+        if level in ("CRITICAL", "HIGH", "CHECK_IN"):
+            # 🚨 Escalation ALWAYS overrides conversation
+            reply = self.escalation_agent.respond(
+                user_message=user_message,
+                escalation_level=level,
+                resource_message=decision["message"]
+            )
 
         else:
-            reply = self.conversation.respond(user_message, emotion_result)
+            # 🟢 LOW RISK ONLY
+            reply = self.conversation.respond(
+                user_message,
+                emotion_result
+            )
 
-            if level == "CHECK_IN":
-                reply += "\n\n" + self.support.suggest(emotion_result)
+            # Support planner is ONLY allowed in LOW risk
+            reply += "\n\n" + self.support.suggest(emotion_result)
 
         # ─────────────────────────────
-        # 5️⃣ Final response
+        # 5️⃣ Final response payload
         # ─────────────────────────────
         return {
             "reply": reply,
             "meta": {
                 "risk_level": level,
                 "semantic_label": semantic_label,
-                "emotion": emotion_result["emotion"],
+                "emotion": emotion_result.get("emotion", "unknown"),
                 "latency_ms": int((time.time() - start_time) * 1000)
             }
         }
-
-    # ─────────────────────────────
-    # INTERNAL HELPERS
-    # ─────────────────────────────
-    def _semantic_label(self, text: str) -> str:
-        lowered = text.lower()
-
-        # Hard guardrails
-        if "don't trust myself" in lowered:
-            return "SELF_HARM_RISK"
-
-        return self.semantic.run(text)
-
-    def _mock_response(self, start_time: float) -> Dict:
-        return {
-            "reply": (
-                "I hear you. Feeling lonely can be really heavy. "
-                "You don’t have to face it alone."
-            ),
-            "meta": {
-                "risk_level": "TEST",
-                "semantic_label": "TEST",
-                "emotion": "neutral",
-                "latency_ms": int((time.time() - start_time) * 1000)
-            }
-        }
+        
