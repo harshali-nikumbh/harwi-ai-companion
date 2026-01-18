@@ -20,12 +20,20 @@ import toast from "react-hot-toast";
 type ChatResponse = {
   chat_id: string;
   title: string;
+  pinned?: boolean;
 };
+
 
 type MessageResponse = {
   role: "user" | "assistant";
   content: string;
   timestamp: string;
+};
+
+type Chat = {
+  id: string;
+  title: string;
+  pinned?: boolean;
 };
 
 
@@ -124,6 +132,13 @@ export default function Home() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [showNudge, setShowNudge] = useState(false);
   const [nudgeText, setNudgeText] = useState("");
+  
+
+
+
+
+
+  
 
 
   useEffect(() => {
@@ -221,17 +236,38 @@ useEffect(() => {
 }, []);
 
 
-const [chats, setChats] = useState<
-  { id: string; title: string }[]
->([]);
+const [chats, setChats] = useState<Chat[]>([]);
 
+
+
+async function handleTogglePin(id: string) {
+  const chat = chats.find(c => c.id === id);
+  if (!chat) return;
+
+  // optimistic UI
+  setChats(prev =>
+    prev.map(c =>
+      c.id === id ? { ...c, pinned: !c.pinned } : c
+    )
+  );
+
+  try {
+    await fetch(`http://127.0.0.1:8000/chats/${id}/pin`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pinned: !chat.pinned }),
+    });
+  } catch (e) {
+    console.error("Pin update failed", e);
+  }
+}
 
 
 
 
 useEffect(() => {
   if (!isLoggedIn) return;
-  if (!user || !user.email) return;
+  if (!user?.email) return;
 
   const controller = new AbortController();
 
@@ -242,12 +278,12 @@ useEffect(() => {
       if (!res.ok) throw new Error("Failed to fetch chats");
       return res.json();
     })
-    .then((data) => {
+    .then((data: ChatResponse[]) => {
       setChats(
-        data.map((c: ChatResponse) => ({
-
+        data.map((c) => ({
           id: c.chat_id,
           title: c.title,
+          pinned: c.pinned ?? false,
         }))
       );
     })
@@ -259,6 +295,7 @@ useEffect(() => {
 
   return () => controller.abort();
 }, [isLoggedIn, user?.email]);
+
 
 
 
@@ -1257,6 +1294,7 @@ border-b border-[#CDE8DD]
   onSelectChat={handleSelectChat}
   onRenameChat={handleRenameChat}
   onDeleteRequest={(chat) => setChatToDelete(chat)}
+  onTogglePin={handleTogglePin}
   collapsed={collapsed}
   toggleCollapse={() => setCollapsed((p) => !p)}
 />

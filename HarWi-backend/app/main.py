@@ -210,6 +210,7 @@ def create_chat(user_id: str, first_message: str):
     chat = {
         "user_id": user_id,
         "title": first_message[:40],
+        "pinned": False,
         "created_at": datetime.utcnow(),
         "updated_at": datetime.utcnow()
     }
@@ -295,16 +296,18 @@ def get_chat_messages(chat_id: str):
 def get_user_chats(user_id: str):
     chats = chats_collection.find(
         {"user_id": user_id},
-        {"title": 1, "created_at": 1}
+        {"title": 1, "pinned": 1, "created_at": 1}
     ).sort("updated_at", -1)
 
     return [
         {
             "chat_id": str(chat["_id"]),
-            "title": chat["title"]
+            "title": chat["title"],
+            "pinned": chat.get("pinned", False)  
         }
         for chat in chats
     ]
+
 
 
 @app.delete("/chats/{chat_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -370,3 +373,30 @@ def rename_chat(chat_id: str, data: RenameChatRequest):
     except Exception as e:
         print("RENAME ERROR:", e)
         raise HTTPException(status_code=500, detail="Rename failed")
+
+
+
+class PinChatRequest(BaseModel):
+    pinned: bool
+
+
+@app.put("/chats/{chat_id}/pin")
+def pin_chat(chat_id: str, data: PinChatRequest):
+    try:
+        result = chats_collection.update_one(
+            {"_id": ObjectId(chat_id)},
+            {
+                "$set": {
+                    "pinned": data.pinned,
+                    "updated_at": datetime.utcnow()
+                }
+            }
+        )
+
+        if result.matched_count == 0:
+            raise HTTPException(status_code=404, detail="Chat not found")
+
+        return {"message": "Pin updated"}
+
+    except InvalidId:
+        raise HTTPException(status_code=400, detail="Invalid chat ID")

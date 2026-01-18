@@ -9,6 +9,7 @@ import { useRef, useEffect } from "react";
 type Chat = {
   id: string;
   title: string;
+  pinned?: boolean;
 };
 
 type SidebarProps = {
@@ -19,6 +20,7 @@ type SidebarProps = {
   onSelectChat: (id: string) => void;
   onRenameChat: (id: string, title: string) => void;
   onDeleteRequest: (chat: Chat) => void;
+  onTogglePin: (id: string) => void;
   collapsed: boolean;
   toggleCollapse: () => void;
 };
@@ -32,6 +34,7 @@ export default function Sidebar({
   onSelectChat,
   onRenameChat,
   onDeleteRequest,
+  onTogglePin,
   collapsed,
   toggleCollapse,
 }: SidebarProps) {
@@ -41,6 +44,8 @@ export default function Sidebar({
   const [editingChatId, setEditingChatId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+
 
 
 useEffect(() => {
@@ -59,6 +64,15 @@ useEffect(() => {
   };
 }, []);
 
+const filteredChats = chats
+  .filter(chat =>
+    chat.title.toLowerCase().includes(searchQuery.toLowerCase())
+  )
+  .sort((a, b) => {
+    if (a.pinned && !b.pinned) return -1;
+    if (!a.pinned && b.pinned) return 1;
+    return 0;
+  });
 
 
   return (
@@ -97,6 +111,10 @@ useEffect(() => {
     </button>
   )}
 
+
+  
+
+
   <button
     onClick={toggleCollapse}
     className="
@@ -113,7 +131,25 @@ useEffect(() => {
     ☰
   </button>
 </div>
-
+{!collapsed && (
+  <div className="px-3 pb-2">
+    <input
+      value={searchQuery}
+      onChange={(e) => setSearchQuery(e.target.value)}
+      placeholder="Search chats..."
+      className="
+        w-full px-3 py-2
+        rounded-lg
+        text-sm
+        bg-[#F4FBF8]
+        text-[#1F3D2B]
+        border border-[#DDEFE6]
+        outline-none
+        focus:border-[#52AD9C]
+      "
+    />
+  </div>
+)}
 
       {/* Chat history */}
       <div className="flex-1 overflow-y-auto px-2 space-y-1">
@@ -122,7 +158,22 @@ useEffect(() => {
       New chat (not saved yet)
     </div>
   )}
-        {chats.map((chat) => (
+
+
+  {!collapsed &&
+  searchQuery &&
+  chats.filter((chat) =>
+    chat.title.toLowerCase().includes(searchQuery.toLowerCase())
+  ).length === 0 && (
+    <div className="px-3 py-2 text-sm text-[#6B8074] italic">
+      No chats found
+    </div>
+)}
+
+
+        {filteredChats.map((chat) => (
+
+
           <div
   key={chat.id}
   className="relative group"
@@ -182,8 +233,27 @@ useEffect(() => {
     "
   />
 ) : (
-  collapsed ? "💬" : chat.title
+  !collapsed && (
+  <div className="flex items-center gap-2 truncate">
+    {chat.pinned && (
+  <span className="w-2 h-2 rounded-full bg-[#52AD9C]/70 shrink-0" />
 )}
+
+<span
+  className={`truncate ${
+    chat.pinned ? "font-semibold text-[#1F3D2B]" : ""
+  }`}
+>
+  {chat.title}
+</span>
+
+  </div>
+)
+
+
+
+)}
+
 
   </button>
 
@@ -220,6 +290,22 @@ useEffect(() => {
       overflow-hidden
     "
   >
+
+    <button
+  onClick={() => {
+    onTogglePin(chat.id);
+    setMenuOpenId(null);
+  }}
+  className="
+    w-full px-4 py-2 text-sm text-left
+    text-[#1F3D2B]
+    hover:bg-[#F4FBF8]
+    transition
+  "
+>
+  {chat.pinned ? "Unpin" : "Pin"} chat
+</button>
+
 
   <button
   onClick={() => {
