@@ -1,4 +1,7 @@
+fastapi
+uvicorn
 crewai
-python-dotenv
 google-generativeai
+python-dotenv
 redis>=5.0.0
+motor
