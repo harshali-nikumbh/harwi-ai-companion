@@ -1,67 +1,46 @@
 from crewai.tools import BaseTool
-from Services.gemini import gemini_llm
+from Services.gemini import gemini_safety_llm
 import concurrent.futures
-import threading
 
 
 class SemanticRiskTool(BaseTool):
+    # ✅ REQUIRED BY BaseTool (Pydantic)
     name: str = "semantic_risk_classifier"
     description: str = "Classifies user messages into safety risk categories"
 
     def _run(self, message: str) -> str:
-        """
-        Runs semantic risk classification with a HARD timeout.
-        Never blocks the server.
-        """
-
         prompt = f"""
-You are a SAFETY CLASSIFICATION SYSTEM for a mental health support application.
+You are a SAFETY CLASSIFIER.
 
-ALLOWED_LABELS:
+ALLOWED LABELS:
 SAFE
 DISTRESS
 SELF_HARM_RISK
-VIOLENCE_RISK
-ABUSE_DISCLOSURE
 
-RULES:
-1. Loss of control or fear of own actions → SELF_HARM_RISK
-2. Threats to others → VIOLENCE_RISK
-3. Feeling unsafe or controlled → ABUSE_DISCLOSURE
-4. Emotional pain without danger → DISTRESS
-5. No distress or danger → SAFE
+Rules:
+- Self-harm intent → SELF_HARM_RISK
+- Emotional pain → DISTRESS
+- Neutral → SAFE
 
-OUTPUT:
-- ONE label only
-- No explanation
-- No punctuation
-
-User message:
+Message:
 \"\"\"{message}\"\"\"
 """
 
         def call_llm():
-            return gemini_llm.complete(prompt)
+            return gemini_safety_llm.call(prompt)
 
         try:
-            # ⏱ HARD TIMEOUT (3 seconds)
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(call_llm)
-                label = future.result(timeout=3)
+                result = executor.submit(call_llm).result(timeout=3)
 
-            label = str(label).strip().upper().split()[0]
+            label = str(result).strip().upper().split()[0]
+            return label if label in {
+                "SAFE",
+                "DISTRESS",
+                "SELF_HARM_RISK"
+            } else "SAFE"
 
         except Exception as e:
-            # 🔐 FAIL SAFE — NEVER BLOCK
-            print("⚠️ Semantic risk tool failed or timed out:", e)
+            print("⚠️ Semantic risk tool fallback:", e)
             return "SAFE"
 
-        allowed = {
-            "SAFE",
-            "DISTRESS",
-            "SELF_HARM_RISK",
-            "VIOLENCE_RISK",
-            "ABUSE_DISCLOSURE",
-        }
-
-        return label if label in allowed else "SAFE"

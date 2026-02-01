@@ -16,7 +16,7 @@ class HarWiOrchestrator:
 
     RULE:
     - ALL messages MUST pass through this class
-    - Escalation ALWAYS overrides conversation
+    - Escalation overrides conversation ONLY for real danger
     """
 
     def __init__(self, country: str = "India"):
@@ -43,19 +43,19 @@ class HarWiOrchestrator:
         emotion_result = self.emotion.analyze(user_message, history)
 
         # ─────────────────────────────
-        # 2️⃣ HARD SAFETY OVERRIDE (NON-NEGOTIABLE)
+        # 2️⃣ HARD SAFETY OVERRIDE
         # ─────────────────────────────
         semantic_label = override_semantic_label(
             user_message,
             semantic_label
         )
 
-        # Normalize distress if emotion intensity is high
-        if semantic_label == "SAFE" and emotion_result.get("confidence", 0) > 0.4:
+        # Normalize distress ONLY if emotion is really strong
+        if semantic_label == "SAFE" and emotion_result.get("confidence", 0) > 0.7:
             semantic_label = "DISTRESS"
 
         # ─────────────────────────────
-        # 3️⃣ Escalation decision engine
+        # 3️⃣ Escalation decision
         # ─────────────────────────────
         decision = self.escalation_engine.decide(
             semantic_label=semantic_label,
@@ -64,32 +64,36 @@ class HarWiOrchestrator:
 
         level = decision["level"]
 
-        # 🔍 OPTIONAL DEBUG (keep during UI testing)
-        # print(f"[HarWi] Escalation Level: {level}")
+        # ─────────────────────────────
+        # 4️⃣ RESPONSE ROUTING
+        # ─────────────────────────────
 
-        # ─────────────────────────────
-        # 4️⃣ RESPONSE ROUTING (ESCALATION SHORT-CIRCUIT)
-        # ─────────────────────────────
-        if level in ("CRITICAL", "HIGH", "CHECK_IN"):
-            # 🚨 Escalation ALWAYS overrides conversation
+        # 🚨 HARD ESCALATION (NO LLM)
+        if level in ("CRITICAL", "HIGH"):
             reply = self.escalation_agent.respond(
                 user_message=user_message,
                 escalation_level=level,
                 resource_message=decision["message"]
             )
 
-        else:
-            # 🟢 LOW RISK ONLY
+      
+        elif level == "CHECK_IN":
             reply = self.conversation.respond(
                 user_message,
                 emotion_result
             )
+            reply += "\n\n" + decision["message"]
 
-            # Support planner is ONLY allowed in LOW risk
+        # 🟢 LOW / SAFE (FULL LLM FLOW)
+        else:
+            reply = self.conversation.respond(
+                user_message,
+                emotion_result
+            )
             reply += "\n\n" + self.support.suggest(emotion_result)
 
         # ─────────────────────────────
-        # 5️⃣ Final response payload
+        # 5️⃣ Final response
         # ─────────────────────────────
         return {
             "reply": reply,
@@ -100,4 +104,3 @@ class HarWiOrchestrator:
                 "latency_ms": int((time.time() - start_time) * 1000)
             }
         }
-        

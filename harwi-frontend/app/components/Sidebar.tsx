@@ -47,6 +47,9 @@ export default function Sidebar({
   const [searchQuery, setSearchQuery] = useState("");
 
 
+  
+
+
 
 useEffect(() => {
   function handleClickOutside(e: MouseEvent) {
@@ -91,6 +94,7 @@ const filteredChats = chats
   {!collapsed && (
     <button
       onClick={() => {
+        setMenuOpenId(null);
         if (!isNewChat) onNewChat();
       }}
       className={`
@@ -171,7 +175,10 @@ const filteredChats = chats
 )}
 
 
-        {filteredChats.map((chat) => (
+        {filteredChats
+  .filter((chat) => chat.id) // 🚑 prevent null keys
+  .map((chat) => (
+
 
 
           <div
@@ -179,7 +186,11 @@ const filteredChats = chats
   className="relative group"
 >
   <button
-  onClick={() => onSelectChat(chat.id)}
+  onClick={() => {
+  setMenuOpenId(null);
+  onSelectChat(chat.id);
+}}
+
   className={`
     w-full flex items-center gap-3
     px-3 py-2 rounded-xl
@@ -257,27 +268,29 @@ const filteredChats = chats
 
   </button>
 
-  {/* ⋯ menu trigger */}
-  {!collapsed && (
-    <button
-      onClick={(e) => {
-        e.stopPropagation();
-        setMenuOpenId(menuOpenId === chat.id ? null : chat.id);
-      }}
-      className="
-        absolute right-2 top-1/2 -translate-y-1/2
-        opacity-0 group-hover:opacity-100
-        transition
-        text-[#6B8074]
-        hover:text-[#1F3D2B]
-      "
-    >
-      ⋯
-    </button>
-  )}
+{/* ⋯ menu trigger */}
+{!collapsed && (
+  <button
+    type="button"
+    onClick={(e) => {
+      e.stopPropagation();
+      setMenuOpenId(prev => (prev === chat.id ? null : chat.id));
+    }}
+    className="
+  absolute right-2 top-1/2 -translate-y-1/2
+  text-[#6B8074]
+  hover:text-[#1F3D2B]
+  opacity-0 group-hover:opacity-100
+  transition-opacity
+"
 
-  {/* Dropdown menu */}
-  {menuOpenId === chat.id && !collapsed && (
+  >
+    ⋯
+  </button>
+)}
+
+{/* Dropdown menu */}
+{menuOpenId && menuOpenId === chat.id && !collapsed && (
   <div
     ref={menuRef}
     className="
@@ -290,6 +303,8 @@ const filteredChats = chats
       overflow-hidden
     "
   >
+
+
 
     <button
   onClick={() => {

@@ -132,6 +132,9 @@ export default function Home() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [showNudge, setShowNudge] = useState(false);
   const [nudgeText, setNudgeText] = useState("");
+  const [draftChatId, setDraftChatId] = useState<string | null>(null);
+
+
   
 
 
@@ -526,24 +529,25 @@ async function sendMessage(text?: string) {
   setInput("");
   setIsTyping(true);
 
-  const isDraft = !activeChatId || activeChatId === DRAFT_CHAT_ID;
+  // 🔒 SINGLE SOURCE OF TRUTH
+  const chatIdToUse = draftChatId ?? activeChatId;
 
   try {
-    const res = await fetch("http://127.0.0.1:8000/chat", {
+    const res = await fetch("http://127.0.0.1:8000/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         user_id: user?.email ?? "anonymous",
         message: messageText,
-        chat_id: isDraft ? null : activeChatId,
+        chat_id: chatIdToUse,
       }),
     });
 
-    if (!res.ok) throw new Error("Chat request failed");
-
     const data = await res.json();
 
-    if (isDraft) {
+    // 🆕 FIRST MESSAGE ONLY
+    if (!chatIdToUse) {
+      setDraftChatId(data.chat_id);
       setActiveChatId(data.chat_id);
       setIsNewChat(false);
 
@@ -553,28 +557,16 @@ async function sendMessage(text?: string) {
       ]);
     }
 
-    setMessages((prev) => {
-  messageSoundRef.current?.play().catch(() => {});
-  return [
-    ...prev,
-    {
-      role: "bot",
-      text: data.reply,
-      time: getTime(),
-    },
-  ];
-});
-
-  } catch (e) {
-    console.error(e);
     setMessages((prev) => [
       ...prev,
       {
         role: "bot",
-        text: "Sorry, something went wrong.",
+        text: data.reply,
         time: getTime(),
       },
     ]);
+  } catch (e) {
+    console.error(e);
   } finally {
     setIsTyping(false);
   }
@@ -583,8 +575,9 @@ async function sendMessage(text?: string) {
 
 
 
-  function resetChat() {
-  setActiveChatId(DRAFT_CHAT_ID);
+function resetChat() {
+  setDraftChatId(null);
+  setActiveChatId(null);
   setMessages([]);
   setIsNewChat(true);
 }
