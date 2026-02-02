@@ -52,7 +52,8 @@ app.add_middleware(
 
 
 # Mongo connection
-client = MongoClient("mongodb://127.0.0.1:27017")
+MONGO_URL = os.getenv("MONGODB_URL", "mongodb://127.0.0.1:27017")
+client = MongoClient(MONGO_URL)
 db = client["harwi"]
 users_collection = db["users"]
 
