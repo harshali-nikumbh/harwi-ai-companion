@@ -7,7 +7,11 @@ type Props = {
   show: boolean;
   onClose: () => void;
   onSwitchToSignup: () => void;
-  onLoginSuccess: () => void; // 👈 ADD THIS
+  onLoginSuccess: (user: {
+    name?: string;
+    email: string;
+    age_group?: string | null;
+  }) => void;
 };
 
 
@@ -55,11 +59,11 @@ export default function LoginModal({
 
 
     // ✅ SUCCESS
-    console.log("Logged in user:", data.user);
-    localStorage.setItem("isLoggedIn", "true");
-    localStorage.setItem("user", JSON.stringify(data.user)); 
-    onLoginSuccess(); 
-    onClose();
+console.log("Logged in user:", data.user);
+localStorage.setItem("isLoggedIn", "true");
+localStorage.setItem("user", JSON.stringify(data.user));
+onLoginSuccess(data.user);
+onClose();
     //window.location.reload();
 
 

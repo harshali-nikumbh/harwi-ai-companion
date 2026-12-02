@@ -11,6 +11,7 @@ import { Inter, Playfair_Display, Poppins } from "next/font/google";
 import DeleteChatModal from "./components/DeleteChatModal";
 import LandingPage from "./components/LandingPage";
 import ChatPage from "./components/ChatPage";
+import AgeSelection from "./components/AgeSelection";
 import toast from "react-hot-toast";
 
 
@@ -124,8 +125,13 @@ export default function Home() {
   const [signupLoading, setSignupLoading] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
+  const [ageGroupChecked, setAgeGroupChecked] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-  const [user, setUser] = useState<{ name?: string; email?: string } | null>(null);
+  const [user, setUser] = useState<{
+  name?: string;
+  email?: string;
+  age_group?: string | null;
+} | null>(null);
   const [isTyping, setIsTyping] = useState(false);
   const [isNewChat, setIsNewChat] = useState(false);
   const messageSoundRef = useRef<HTMLAudioElement | null>(null);
@@ -226,6 +232,65 @@ useEffect(() => {
   setIsLoggedIn(loggedIn);
   setAuthChecked(true);
 }, []);
+
+
+
+useEffect(() => {
+  if (!isLoggedIn || !user?.email) {
+    setAgeGroupChecked(true);
+    return;
+  }
+
+  let cancelled = false;
+
+  async function checkAgeGroup() {
+    setAgeGroupChecked(false);
+
+    try {
+      const res = await fetch(
+        `http://127.0.0.1:8000/age-group?email=${encodeURIComponent(user!.email!)}`
+      );
+
+      if (!res.ok) {
+        throw new Error("Could not retrieve saved age group");
+      }
+
+      const data = await res.json();
+
+      if (cancelled) return;
+
+      const updatedUser = {
+        ...user!,
+        age_group: data.age_group ?? null,
+      };
+
+      setUser(updatedUser);
+      localStorage.setItem("user", JSON.stringify(updatedUser));
+    } catch (error) {
+      console.error("Age group lookup failed:", error);
+
+      if (!cancelled) {
+        const updatedUser = {
+          ...user!,
+          age_group: null,
+        };
+
+        setUser(updatedUser);
+        localStorage.setItem("user", JSON.stringify(updatedUser));
+      }
+    } finally {
+      if (!cancelled) {
+        setAgeGroupChecked(true);
+      }
+    }
+  }
+
+  checkAgeGroup();
+
+  return () => {
+    cancelled = true;
+  };
+}, [isLoggedIn, user?.email]);
 
 
 
@@ -450,6 +515,14 @@ async function handleSignup() {
     email: signupEmail,
   })
 );
+
+setUser({
+  name: signupName,
+  email: signupEmail,
+  age_group: null,
+});
+
+setAgeGroupChecked(false);
 
 
 setIsLoggedIn(true);
@@ -759,9 +832,11 @@ return (
     setShowLogin(false);
     setShowSignup(true);
   }}
-  onLoginSuccess={() => {
-    setIsLoggedIn(true);   
-  }}
+  onLoginSuccess={(loggedInUser) => {
+  setUser(loggedInUser);
+  setIsLoggedIn(true);
+  setAgeGroupChecked(false);
+}}
 />
 )}
 {showSignup && (
@@ -1268,8 +1343,34 @@ border-b border-[#CDE8DD]
 
 
   /* ---------------- CHAT PAGE ---------------- */
-      ) : (
-        <ChatPage>
+
+) : (!isLoggedIn || !ageGroupChecked || !user?.age_group) ? (
+  <AgeSelection
+    email={isLoggedIn ? user?.email : undefined}
+    loading={isLoggedIn && !ageGroupChecked}
+    onLogin={() => {
+      setShowSignup(false);
+      setShowLogin(true);
+    }}
+    onSignup={() => {
+      setShowLogin(false);
+      setShowSignup(true);
+    }}
+    onSaved={(ageGroup) => {
+      if (!user) return;
+
+      const updatedUser = {
+        ...user,
+        age_group: ageGroup,
+      };
+
+      setUser(updatedUser);
+      localStorage.setItem("user", JSON.stringify(updatedUser));
+    }}
+  />
+) : (
+  <ChatPage>
+
 
   <div className="flex flex-col h-screen">
     <Header user={user} />
@@ -1283,6 +1384,7 @@ border-b border-[#CDE8DD]
   chats={chats}
   activeChatId={activeChatId}
   isNewChat={isNewChat}
+  onDashboard={() => setStarted(false)}
   onNewChat={resetChat}
   onSelectChat={handleSelectChat}
   onRenameChat={handleRenameChat}
