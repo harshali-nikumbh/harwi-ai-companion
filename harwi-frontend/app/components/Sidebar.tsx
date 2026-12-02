@@ -16,6 +16,7 @@ type SidebarProps = {
   chats: Chat[];
   activeChatId: string | null;
   isNewChat: boolean;
+  onDashboard: () => void;
   onNewChat: () => void;
   onSelectChat: (id: string) => void;
   onRenameChat: (id: string, title: string) => void;
@@ -30,6 +31,7 @@ export default function Sidebar({
   chats,
   activeChatId,
   isNewChat,
+  onDashboard,
   onNewChat,
   onSelectChat,
   onRenameChat,
@@ -90,51 +92,71 @@ const filteredChats = chats
       `}
     >
       {/* Top actions */}
-      <div className="p-3 flex items-center gap-2">
-  {!collapsed && (
-    <button
-      onClick={() => {
-        setMenuOpenId(null);
-        if (!isNewChat) onNewChat();
-      }}
-      className={`
-        flex-1
-        h-10
-        rounded-full
-        text-sm
-        font-medium
-        transition-all
-        ${
-          isNewChat
-            ? "bg-[#EAF7F1] text-[#9CBFB0] cursor-default"
-            : "bg-[#52AD9C] text-white hover:bg-[#447604]"
-        }
-      `}
-    >
-      + New Chat
-    </button>
-  )}
+      <div className="p-3 flex flex-col gap-2">
+        {!collapsed && (
+          <button
+            onClick={onDashboard}
+            className="
+              w-full h-10
+              flex items-center gap-3
+              px-4
+              rounded-full
+              text-sm font-medium
+              text-[#1F5E46]
+              border border-[#BFE8D6]
+              hover:bg-[#ECFBF5]
+              transition
+            "
+          >
+            <span>←</span>
+            <span>Dashboard</span>
+          </button>
+        )}
 
+        <div className="flex items-center gap-2">
+          {!collapsed && (
+            <button
+              onClick={() => {
+                setMenuOpenId(null);
+                if (!isNewChat) onNewChat();
+              }}
+              className={`
+                flex-1
+                h-10
+                rounded-full
+                text-sm
+                font-medium
+                transition-all
+                ${
+                  isNewChat
+                    ? "bg-[#EAF7F1] text-[#9CBFB0] cursor-default"
+                    : "bg-[#52AD9C] text-white hover:bg-[#447604]"
+                }
+              `}
+            >
+              + New Chat
+            </button>
+          )}
 
-  
+          <button
+            onClick={toggleCollapse}
+            className="
+              h-10 w-10 shrink-0
+              rounded-full
+              bg-[#52AD9C]
+              text-white
+              hover:bg-[#447604]
+              transition
+              flex items-center justify-center
+              text-lg
+            "
+          >
+            ☰
+          </button>
+        </div>
+      </div>
 
-
-  <button
-    onClick={toggleCollapse}
-    className="
-      h-10 w-10
-      rounded-full
-      bg-[#52AD9C]
-      text-white
-      hover:bg-[#447604]
-      transition
-      flex items-center justify-center
-      text-lg
-    "
-  >
-    ☰
-  </button>
-</div>
+      
 {!collapsed && (
   <div className="px-3 pb-2">
     <input
